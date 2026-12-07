@@ -19,24 +19,36 @@ Very read-heavy: about 50 feed views for every upload. We should make reads chea
 ## Where do the photos go?
 
 Photos must NOT be stored in the database. 750 TB/year of large binary files would make the database huge, slow and expensive to back up. Photo files go into object storage (such as Amazon S3), which is built for cheap, durable storage of large files. The database stores only each photo's metadata: id, owner, caption, time and the file's URL.
-
 ## Architecture
-Mobile app / browser
-│ photo files and thumbnails
-├──────────────────────────────> CDN ──> Object storage
-│ API calls (HTTPS, JSON) (photo files)
-v ^
-Load balancer │ uploads
-│ │
-├──> App server 1 ──┐ │
-├──> App server 2 ──┼──> Cache (Redis): feeds │
-└──> App server 3 ──┘ │
-│ │ │
-│ └──> Queue ──> Thumbnail worker┘
-v
-Primary DB ──replicates──> Read replicas
-(metadata) (feed queries)
 
+```text
+       [ Browser / Mobile Client ]
+                  │
+                  ├─── (Static Files) ─────────────> [ CDN ]
+                  │                                     │
+                  │                                     v
+                  │                              [ Object Storage ]
+                  │                                (Photos & Thumbs)
+                  │                                     ^
+                  │                                     │
+                  │ (API Calls)                         │ (Uploads)
+                  v                                     │
+           [ Load Balancer ]                            │
+                  │                                     │
+     ┌────────────┼────────────┐                        │
+     v            v            v                        │
+[ App Server ] [ App Server ] [ App Server ]            │
+     │            │            │                        │
+     │            ├────────────┼──────> [ Redis Cache ] │
+     │            │            │                        │
+     │            │            └──────> [ Job Queue ] ──┼─> [ Worker ]
+     │            v                                     │    (Thumbnails)
+     │     [ Read Replicas ]                            │
+     │            ^                                     │
+     └────────────┼─────────────────────────────────────┘
+                  │
+           [ Primary Database ]
+               (Metadata Only)
 ## Components
 
 - **CDN:** serves photos from servers near users, so images load fast and our servers are not overloaded by 2,500 feed views per second.
